@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hodgkin–Huxley 模型實驗室</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#10131f;color:#e6e9f5;line-height:1.55}
+header{padding:22px 16px 8px;max-width:1080px;margin:auto}h1{margin:0;font-size:clamp(24px,5vw,40px)}h2{font-size:19px;margin:0 0 10px}
+.sub{color:#aab3d6}.banner{max-width:1080px;margin:10px auto 0;padding:10px 16px}
+.banner div{background:#3a2b12;border:1px solid #8a6a2a;border-radius:10px;padding:10px 14px;color:#ffd98a}
+.wrap{max-width:1080px;margin:auto;padding:12px 16px 30px;display:grid;gap:14px}
+.card{background:#181c2e;border:1px solid #2c3358;border-radius:14px;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+label{display:block;font-size:14px;color:#c3c9e8}input[type=range]{width:100%}select,button{background:#232a4a;color:#fff;border:1px solid #3d4a85;border-radius:9px;padding:9px 12px;font-size:15px}
+button{cursor:pointer}button:hover{background:#2d3760}.val{font-weight:700;color:#ffd166}
+canvas{width:100%;height:auto;background:#0b0e1a;border-radius:10px;display:block}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat{background:#10142a;border-radius:10px;padding:10px}.stat b{display:block;font-size:21px;color:#ffd166}
+.note{color:#aab3d6;font-size:14px}footer{max-width:1080px;margin:auto;padding:0 16px 28px;color:#8b93b8;font-size:13px}
+code{background:#0b0e1a;padding:1px 5px;border-radius:4px}.tabs button.on{background:#3d4a85}
+</style></head><body>
+<header><h1>⚡ Hodgkin–Huxley 模型實驗室</h1><p class="sub">完整 m／h／n 門控動力學：電流箝制（current clamp）看動作電位、閾值、不反應期與陽極斷裂（anode-break）；電壓箝制（voltage clamp）看 Na⁺／K⁺ 電流分離。教學模型。</p></header>
+<div class="banner"><div>⚠️ 教學模型，非醫療建議：本頁為 1952 年烏賊巨大軸突模型的教學重現，參數與結果僅供學習神經生理學概念，不構成任何醫療、診斷或治療建議。</div></div>
+<div class="wrap">
+<section class="card"><h2>模式與刺激</h2>
+<p class="tabs"><button id="tabCC" class="on">電流箝制</button> <button id="tabVC">電壓箝制</button></p>
+<div class="grid" id="ccControls">
+<label>注入電流 I（µA/cm²）<span class="val" id="vI"></span><input type="range" id="inI" min="-20" max="30" step="0.5" value="10"></label>
+<label>刺激型式<select id="inProto">
+<option value="step">階梯電流（5 ms 起持續）</option>
+<option value="pulse">短脈衝（5 ms 起，寬度可調）</option>
+<option value="double">雙脈衝（測不反應期）</option>
+<option value="anode">陽極斷裂（先過極化再釋放）</option>
+</select></label>
+<label>脈衝寬度（ms）<span class="val" id="vW"></span><input type="range" id="inW" min="0.2" max="5" step="0.1" value="1"></label>
+<label>雙脈衝間隔（ms）<span class="val" id="vGap"></span><input type="range" id="inGap" min="1" max="30" step="0.5" value="6"></label>
+<label>總時長（ms）<span class="val" id="vDur"></span><input type="range" id="inDur" min="20" max="200" step="5" value="60"></label>
+<label>g<sub>Na</sub> 倍率（河豚毒素示意）<span class="val" id="vGna"></span><input type="range" id="inGna" min="0" max="1.5" step="0.05" value="1"></label>
+<label>g<sub>K</sub> 倍率（TEA 示意）<span class="val" id="vGk"></span><input type="range" id="inGk" min="0" max="1.5" step="0.05" value="1"></label>
+</div>
+<div class="grid" id="vcControls" style="display:none">
+<label>箝制電壓 V<sub>cmd</sub>（mV，5 ms 起階梯）<span class="val" id="vVc"></span><input type="range" id="inVc" min="-80" max="60" step="5" value="0"></label>
+<label>總時長（ms）<span class="val" id="vDur2"></span><input type="range" id="inDur2" min="10" max="60" step="5" value="25"></label>
+</div>
+<p><button id="btnRun">執行模擬</button></p>
+<p class="note">參數（現代絕對電位寫法）：C<sub>m</sub>=1 µF/cm²，g<sub>Na</sub>=120、g<sub>K</sub>=36、g<sub>L</sub>=0.3 mS/cm²，E<sub>Na</sub>=+50、E<sub>K</sub>=−77、E<sub>L</sub>=−54.387 mV，靜息約 −65 mV。積分：RK4，dt=0.01 ms（剛性方程需小步長；α 函數在奇點以極限值處理）。</p></section>
+
+<section class="card"><h2>結果</h2><div class="stats">
+<div class="stat">動作電位數（V 上穿 0 mV）<b id="sSpikes">–</b></div>
+<div class="stat">峰值電壓（mV）<b id="sPeak">–</b></div>
+<div class="stat">最低電壓（mV）<b id="sMin">–</b></div>
+<div class="stat" id="stat4wrap">放電頻率（Hz）<b id="sFreq">–</b></div>
+</div><p class="note" id="insight"></p></section>
+
+<section class="card"><h2 id="cvTitle">膜電位 V(t)</h2><canvas id="cvMain" width="960" height="440"></canvas>
+<p class="note" id="cvNote">黃線 V(t)；虛線為 0 mV 與 −65 mV 靜息參考。試試：I 由小到大找閾值（約 2–6 µA/cm² 階梯電流）；雙脈衝把間隔縮到 2 ms 看第二個脈衝失敗（不反應期）；陽極斷裂用負電流過極化後釋放。</p></section>
+
+<section class="card"><h2>門控變數 m／h／n 與離子電流</h2><canvas id="cvGates" width="960" height="380"></canvas>
+<p class="note"><span style="color:#ff7b72">■ m</span> Na⁺ 活化（快）　<span style="color:#79c0ff">■ h</span> Na⁺ 去活化（慢）　<span style="color:#7ee787">■ n</span> K⁺ 活化（慢）。動作電位上升相由 m³h 驅動、下降相由 h 下降與 n⁴ 上升共同完成——這就是不反應期的機制。</p></section>
+
+<section class="card"><h2>方程</h2>
+<p><code>C_m dV/dt = I_inj − g_Na m³h (V−E_Na) − g_K n⁴ (V−E_K) − g_L (V−E_L)</code></p>
+<p><code>dx/dt = α_x(V)(1−x) − β_x(V)x</code>，x∈{m,h,n}，α/β 為 Hodgkin–Huxley 原始速率函數（平移至絕對電位）。</p>
+<p class="note">電壓箝制時 V 被固定，只積分門控變數，量測總離子電流 I<sub>ion</sub>=I<sub>Na</sub>+I<sub>K</sub>+I<sub>L</sub>：階梯去極化先出現向內（負）Na⁺ 電流瞬變，隨後向外 K⁺ 電流維持——正是 1952 年分離兩種電導的實驗邏輯（教學示意）。</p></section>
+</div>
+<footer>免責聲明：本網站為非營利教育用途之教學模型，非醫療建議；所有參數為教科書示意值，模擬結果不代表任何真實細胞或臨床情況。</footer>
+<script>
+"use strict";
+var P={Cm:1,gNa:120,gK:36,gL:0.3,ENa:50,EK:-77,EL:-54.387,Vrest:-65};
+function alphaM(V){var u=V+40;if(Math.abs(u)<1e-7)return 1;return 0.1*u/(1-Math.exp(-u/10));}
+function betaM(V){return 4*Math.exp(-(V+65)/18);}
+function alphaH(V){return 0.07*Math.exp(-(V+65)/20);}
+function betaH(V){return 1/(1+Math.exp(-(V+35)/10));}
+function alphaN(V){var u=V+55;if(Math.abs(u)<1e-7)return 0.1;return 0.01*u/(1-Math.exp(-u/10));}
+function betaN(V){return 0.125*Math.exp(-(V+65)/80);}
+function rates(V){return{am:alphaM(V),bm:betaM(V),ah:alphaH(V),bh:betaH(V),an:alphaN(V),bn:betaN(V)};}
+function steadyState(V){var r=rates(V);return{m:r.am/(r.am+r.bm),h:r.ah/(r.ah+r.bh),n:r.an/(r.an+r.bn)};}
+function currents(V,m,h,n,scale){
+ scale=scale||{};var gNa=P.gNa*(scale.gNa==null?1:scale.gNa),gK=P.gK*(scale.gK==null?1:scale.gK);
+ return{INa:gNa*Math.pow(m,3)*h*(V-P.ENa),IK:gK*Math.pow(n,4)*(V-P.EK),IL:P.gL*(V-P.EL)};
+}
+function deriv(s,Iinj,scale){
+ var c=currents(s.V,s.m,s.h,s.n,scale),r=rates(s.V);
+ return{V:(Iinj-c.INa-c.IK-c.IL)/P.Cm,
+  m:r.am*(1-s.m)-r.bm*s.m,h:r.ah*(1-s.h)-r.bh*s.h,n:r.an*(1-s.n)-r.bn*s.n};
+}
+function rk4Step(s,dt,Iinj,scale){
+ var k1=deriv(s,Iinj,scale);
+ var s2={V:s.V+dt/2*k1.V,m:s.m+dt/2*k1.m,h:s.h+dt/2*k1.h,n:s.n+dt/2*k1.n};
+ var k2=deriv(s2,Iinj,scale);
+ var s3={V:s.V+dt/2*k2.V,m:s.m+dt/2*k2.m,h:s.h+dt/2*k2.h,n:s.n+dt/2*k2.n};
+ var k3=deriv(s3,Iinj,scale);
+ var s4={V:s.V+dt*k3.V,m:s.m+dt*k3.m,h:s.h+dt*k3.h,n:s.n+dt*k3.n};
+ var k4=deriv(s4,Iinj,scale);
+ return{V:s.V+dt/6*(k1.V+2*k2.V+2*k3.V+k4.V),
+  m:s.m+dt/6*(k1.m+2*k2.m+2*k3.m+k4.m),
+  h:s.h+dt/6*(k1.h+2*k2.h+2*k3.h+k4.h),
+  n:s.n+dt/6*(k1.n+2*k2.n+2*k3.n+k4.n)};
+}
+/* currentFn(t)->Iinj ; opts {duration,dt,scale,V0} */
+function simulateCurrent(currentFn,opts){
+ opts=opts||{};var dur=opts.duration||60,dt=opts.dt||0.01;
+ var ss=steadyState(P.Vrest);
+ var s={V:opts.V0==null?P.Vrest:opts.V0,m:ss.m,h:ss.h,n:ss.n};
+ var out={t:[],V:[],m:[],h:[],n:[],INa:[],IK:[],Iinj:[]};
+ var steps=Math.round(dur/dt);
+ for(var i=0;i<=steps;i++){
+  var t=i*dt,I=currentFn(t),c=currents(s.V,s.m,s.h,s.n,opts.scale);
+  out.t.push(t);out.V.push(s.V);out.m.push(s.m);out.h.push(s.h);out.n.push(s.n);
+  out.INa.push(c.INa);out.IK.push(c.IK);out.Iinj.push(I);
+  if(i<steps)s=rk4Step(s,dt,I,opts.scale);
+ }
+ out.spikeTimes=countSpikes(out.t,out.V);
+ return out;
+}
+/* voltage clamp: hold Vrest until tStep, then Vcmd */
+function simulateVoltageClamp(Vcmd,opts){
+ opts=opts||{};var dur=opts.duration||25,dt=opts.dt||0.01,tStep=opts.tStep==null?5:opts.tStep;
+ var ss=steadyState(P.Vrest),g={m:ss.m,h:ss.h,n:ss.n};
+ var out={t:[],V:[],m:[],h:[],n:[],INa:[],IK:[],IL:[],Itot:[]};
+ var steps=Math.round(dur/dt);
+ function dg(g,V){var r=rates(V);return{m:r.am*(1-g.m)-r.bm*g.m,h:r.ah*(1-g.h)-r.bh*g.h,n:r.an*(1-g.n)-r.bn*g.n};}
+ for(var i=0;i<=steps;i++){
+  var t=i*dt,V=t<tStep?P.Vrest:Vcmd,c=currents(V,g.m,g.h,g.n,opts.scale);
+  out.t.push(t);out.V.push(V);out.m.push(g.m);out.h.push(g.h);out.n.push(g.n);
+  out.INa.push(c.INa);out.IK.push(c.IK);out.IL.push(c.IL);out.Itot.push(c.INa+c.IK+c.IL);
+  if(i<steps){ /* RK4 on gates at fixed V (V may switch next step; use current V) */
+   var k1=dg(g,V),g2={m:g.m+dt/2*k1.m,h:g.h+dt/2*k1.h,n:g.n+dt/2*k1.n};
+   var k2=dg(g2,V),g3={m:g.m+dt/2*k2.m,h:g.h+dt/2*k2.h,n:g.n+dt/2*k2.n};
+   var k3=dg(g3,V),g4={m:g.m+dt*k3.m,h:g.h+dt*k3.h,n:g.n+dt*k3.n};
+   var k4=dg(g4,V);
+   g={m:g.m+dt/6*(k1.m+2*k2.m+2*k3.m+k4.m),
+      h:g.h+dt/6*(k1.h+2*k2.h+2*k3.h+k4.h),
+      n:g.n+dt/6*(k1.n+2*k2.n+2*k3.n+k4.n)};
+  }
+ }
+ return out;
+}
+function countSpikes(t,V,thr){
+ thr=thr==null?0:thr;var times=[];
+ for(var i=1;i<V.length;i++)if(V[i-1]<thr&&V[i]>=thr)times.push(t[i]);
+ return times;
+}
+function protocolCurrent(proto,I,width,gap){
+ return function(t){
+  if(proto==="step")return t>=5?I:0;
+  if(proto==="pulse")return (t>=5&&t<5+width)?I:0;
+  if(proto==="double")return ((t>=5&&t<5+width)||(t>=5+gap&&t<5+gap+width))?I:0;
+  if(proto==="anode")return (t>=5&&t<35)?I:0; /* I negative, release at 35ms */
+  return 0;
+ };
+}
+var state={mode:"cc",result:null};
+function fmt(id,v){document.getElementById(id).textContent=v;}
+function plot(cv,series,opts){
+ if(!cv||!cv.getContext)return;var ctx;try{ctx=cv.getContext("2d");}catch(e){return;}if(!ctx)return;
+ var W=cv.width,H=cv.height,padL=58,padB=34,padT=14,padR=14;
+ ctx.fillStyle="#0b0e1a";ctx.fillRect(0,0,W,H);
+ var xmin=opts.xmin,xmax=opts.xmax,ymin=opts.ymin,ymax=opts.ymax;
+ function X(x){return padL+(W-padL-padR)*(x-xmin)/(xmax-xmin);}
+ function Y(y){return (H-padB)-(H-padT-padB)*(y-ymin)/(ymax-ymin);}
+ ctx.strokeStyle="#2c3358";ctx.lineWidth=1;
+ (opts.hlines||[]).forEach(function(y){ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(padL,Y(y));ctx.lineTo(W-padR,Y(y));ctx.stroke();ctx.setLineDash([]);});
+ ctx.beginPath();ctx.moveTo(padL,padT);ctx.lineTo(padL,H-padB);ctx.lineTo(W-padR,H-padB);ctx.stroke();
+ ctx.font="13px sans-serif";ctx.fillStyle="#c3c9e8";
+ ctx.fillText(opts.ylabel,6,padT+6);ctx.fillText(opts.xlabel,W-padR-60,H-10);
+ ctx.fillText(ymax.toFixed(0),18,padT+10);ctx.fillText(ymin.toFixed(0),14,H-padB);
+ series.forEach(function(s){
+  ctx.strokeStyle=s.color;ctx.lineWidth=2;ctx.beginPath();
+  var step=Math.max(1,Math.floor(s.x.length/2000));
+  for(var i=0;i<s.x.length;i+=step){var px=X(s.x[i]),py=Y(Math.max(ymin,Math.min(ymax,s.y[i])));if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);}
+  ctx.stroke();
+  if(s.label){ctx.fillStyle=s.color;ctx.fillText(s.label,padL+8,padT+14+ (s.li||0)*18);}
+ });
+}
+function run(){
+ var mode=state.mode;
+ if(mode==="cc"){
+  var I=+document.getElementById("inI").value,proto=document.getElementById("inProto").value;
+  var width=+document.getElementById("inW").value,gap=+document.getElementById("inGap").value;
+  var dur=+document.getElementById("inDur").value;
+  var gNa=+document.getElementById("inGna").value,gK=+document.getElementById("inGk").value;
+  fmt("vI",I);fmt("vW",width);fmt("vGap",gap);fmt("vDur",dur);fmt("vGna",gNa);fmt("vGk",gK);
+  if(proto==="anode"&&dur<50){dur=60;document.getElementById("inDur").value=60;fmt("vDur",60);}
+  var r=simulateCurrent(protocolCurrent(proto,I,width,gap),{duration:dur,scale:{gNa:gNa,gK:gK}});
+  state.result=r;
+  var peak=Math.max.apply(null,r.V),min=Math.min.apply(null,r.V);
+  fmt("sSpikes",r.spikeTimes.length);fmt("sPeak",peak.toFixed(1));fmt("sMin",min.toFixed(1));
+  var freq=r.spikeTimes.length>1?1000*(r.spikeTimes.length-1)/(r.spikeTimes[r.spikeTimes.length-1]-r.spikeTimes[0]):0;
+  fmt("sFreq",freq?freq.toFixed(1):"—");
+  document.getElementById("stat4wrap").firstChild.textContent="放電頻率（Hz）";
+  document.getElementById("insight").textContent=
+   r.spikeTimes.length===0?"未達閾值：只有被動電位變化。加大電流或脈衝寬度再試。":
+   proto==="anode"?"陽極斷裂：過極化期間 h 上升（去活化解除），釋放瞬間 Na⁺ 通道大量可用而爆發動作電位。":
+   proto==="double"?(r.spikeTimes.length>=2?"兩個脈衝都成功——間隔已超過不反應期。把間隔縮小再試。":"第二個脈衝落在不反應期內而失敗（h 尚未恢復、n 仍高）。"):
+   "共 "+r.spikeTimes.length+" 個動作電位，峰值 "+peak.toFixed(0)+" mV（接近 E_Na=+50 但受 h 下降限制）。";
+  document.getElementById("cvTitle").textContent="膜電位 V(t)";
+  plot(document.getElementById("cvMain"),[{x:r.t,y:r.V,color:"#ffd166",label:"V (mV)"}],
+   {xmin:0,xmax:dur,ymin:-100,ymax:60,hlines:[0,-65],xlabel:"t (ms)",ylabel:"mV"});
+  plot(document.getElementById("cvGates"),[
+   {x:r.t,y:r.m,color:"#ff7b72",label:"m",li:0},{x:r.t,y:r.h,color:"#79c0ff",label:"h",li:1},{x:r.t,y:r.n,color:"#7ee787",label:"n",li:2}],
+   {xmin:0,xmax:dur,ymin:0,ymax:1,hlines:[],xlabel:"t (ms)",ylabel:"門控"});
+ }else{
+  var Vc=+document.getElementById("inVc").value,dur2=+document.getElementById("inDur2").value;
+  fmt("vVc",Vc);fmt("vDur2",dur2);
+  var r2=simulateVoltageClamp(Vc,{duration:dur2});
+  state.result=r2;
+  var iNaMin=Math.min.apply(null,r2.INa),iKMax=Math.max.apply(null,r2.IK);
+  fmt("sSpikes","—（箝制中）");fmt("sPeak",Vc);fmt("sMin",P.Vrest);
+  document.getElementById("stat4wrap").firstChild.textContent="I_Na 峰值 / I_K 末值（µA/cm²）";
+  fmt("sFreq",iNaMin.toFixed(0)+" / "+r2.IK[r2.IK.length-1].toFixed(0));
+  document.getElementById("insight").textContent=
+   "電壓階梯至 "+Vc+" mV：I_Na 先衝到 "+iNaMin.toFixed(0)+" µA/cm²（向內）再因 h 下降而衰減；I_K 緩慢上升至 "+iKMax.toFixed(0)+" µA/cm²（向外）。";
+  document.getElementById("cvTitle").textContent="離子電流（電壓箝制）";
+  var ymax=Math.max(100,iKMax*1.15),ymin=Math.min(-100,iNaMin*1.15);
+  plot(document.getElementById("cvMain"),[
+   {x:r2.t,y:r2.Itot,color:"#ffd166",label:"I 總",li:0},
+   {x:r2.t,y:r2.INa,color:"#ff7b72",label:"I_Na",li:1},
+   {x:r2.t,y:r2.IK,color:"#7ee787",label:"I_K",li:2}],
+   {xmin:0,xmax:dur2,ymin:ymin,ymax:ymax,hlines:[0],xlabel:"t (ms)",ylabel:"µA/cm²"});
+  plot(document.getElementById("cvGates"),[
+   {x:r2.t,y:r2.m,color:"#ff7b72",label:"m",li:0},{x:r2.t,y:r2.h,color:"#79c0ff",label:"h",li:1},{x:r2.t,y:r2.n,color:"#7ee787",label:"n",li:2}],
+   {xmin:0,xmax:dur2,ymin:0,ymax:1,hlines:[],xlabel:"t (ms)",ylabel:"門控"});
+ }
+}
+function setMode(m){
+ state.mode=m;
+ document.getElementById("tabCC").className=m==="cc"?"on":"";
+ document.getElementById("tabVC").className=m==="vc"?"on":"";
+ document.getElementById("ccControls").style.display=m==="cc"?"":"none";
+ document.getElementById("vcControls").style.display=m==="vc"?"":"none";
+ run();
+}
+document.getElementById("tabCC").addEventListener("click",function(){setMode("cc");});
+document.getElementById("tabVC").addEventListener("click",function(){setMode("vc");});
+document.getElementById("btnRun").addEventListener("click",run);
+["inI","inProto","inW","inGap","inDur","inGna","inGk","inVc","inDur2"].forEach(function(id){
+ document.getElementById(id).addEventListener("input",run);
+ document.getElementById(id).addEventListener("change",run);
+});
+run();
+window.__app={rates:rates,steadyState:steadyState,currents:currents,simulateCurrent:simulateCurrent,
+ simulateVoltageClamp:simulateVoltageClamp,countSpikes:countSpikes,protocolCurrent:protocolCurrent,
+ params:P,getState:function(){return state;},run:run,setMode:setMode};
+</script></body></html>
